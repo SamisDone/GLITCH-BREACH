@@ -15,6 +15,8 @@ const storage = {
     return { keys, prefix };
   }
 };
+// Scores were saved under the first prefix before the game was renamed.
+const SCORE_PREFIXES = ['typo_hacker:', 'glitch_breach:'];
 const COMMANDS = {
   easy: [
     { typo: "accses", correct: "access" },
@@ -155,20 +157,23 @@ export default function TypoHacker() {
   }, []);
 
   useEffect(() => {
+    // The clock stops while the result of the last answer is on screen.
+    if (feedback) return;
     if (gameState === 'playing' && timeLeft > 0) {
       const timer = setTimeout(() => setTimeLeft(timeLeft - 1), 1000);
       return () => clearTimeout(timer);
     } else if (gameState === 'playing' && timeLeft === 0) {
       handleTimeout();
     }
-  }, [timeLeft, gameState]);
+  }, [timeLeft, gameState, feedback]);
 
   const loadLeaderboard = async () => {
     try {
-      const result = await storage.list('glitch_breach:');
-      if (result && result.keys) {
+      const lists = await Promise.all(SCORE_PREFIXES.map(prefix => storage.list(prefix)));
+      const keys = lists.flatMap(list => list.keys);
+      if (keys.length > 0) {
         const scores = await Promise.all(
-          result.keys.map(async (key) => {
+          keys.map(async (key) => {
             try {
               const data = await storage.get(key);
               return data ? JSON.parse(data.value) : null;
@@ -181,7 +186,7 @@ export default function TypoHacker() {
         validScores.sort((a, b) => b.score - a.score);
         setLeaderboard(validScores.slice(0, 10));
       }
-    } catch (error) {
+    } catch {
       console.log('Leaderboard not yet initialized');
     }
   };
@@ -191,13 +196,12 @@ export default function TypoHacker() {
     setScore(0);
     setLives(3);
     setCombo(0);
-    setUsedCommands([]);
-    loadNewCommand();
+    loadNewCommand([]);
   };
 
-  const loadNewCommand = () => {
+  const loadNewCommand = (used = usedCommands) => {
     const availableCommands = COMMANDS[difficulty].filter(
-      cmd => !usedCommands.includes(cmd.typo)
+      cmd => !used.includes(cmd.typo)
     );
     
     if (availableCommands.length === 0) {
@@ -208,7 +212,7 @@ export default function TypoHacker() {
     } else {
       const cmd = availableCommands[Math.floor(Math.random() * availableCommands.length)];
       setCurrentCommand(cmd);
-      setUsedCommands([...usedCommands, cmd.typo]);
+      setUsedCommands([...used, cmd.typo]);
     }
     
     setInput('');
@@ -230,7 +234,7 @@ export default function TypoHacker() {
   };
 
   const handleKeyPress = (e) => {
-    if (e.key === 'Enter' && input.trim()) {
+    if (e.key === 'Enter' && input.trim() && !feedback) {
       checkAnswer();
     }
   };
@@ -277,7 +281,7 @@ export default function TypoHacker() {
         };
         
         await storage.set(
-          `typo_hacker:${timestamp}_${Math.random().toString(36).substr(2, 9)}`,
+          `glitch_breach:${timestamp}_${Math.random().toString(36).substr(2, 9)}`,
           JSON.stringify(entry),
         );
         
